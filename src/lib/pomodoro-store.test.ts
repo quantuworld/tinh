@@ -112,6 +112,19 @@ describe("pomodoro store", () => {
     assert.equal(usePomodoro.getState().remainingMs, 24 * 60 * 1000 + 59 * 1000);
   });
 
+  it("returns to ready when a paused session is shortened to zero", () => {
+    usePomodoro.setState({
+      status: "paused",
+      remainingMs: 30 * 1000,
+    });
+    usePomodoro.getState().updateSetting("focusMin", 1);
+    const state = usePomodoro.getState();
+    assert.equal(state.status, "ready");
+    assert.equal(state.remainingMs, 60 * 1000);
+    assert.equal(state.endsAt, null);
+    assert.equal(state.settings.focusMin, 1);
+  });
+
   it("resets remaining time when duration changes while ready", () => {
     usePomodoro.getState().updateSetting("focusMin", 10);
     assert.equal(usePomodoro.getState().remainingMs, 10 * 60 * 1000);

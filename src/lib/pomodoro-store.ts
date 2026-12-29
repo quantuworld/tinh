@@ -288,16 +288,24 @@ export const usePomodoro = create<PomodoroState>()(
           (key === "focusMin" && s.phase === "focus") ||
           (key === "shortBreakMin" && s.phase === "shortBreak") ||
           (key === "longBreakMin" && s.phase === "longBreak");
+        let status = s.status;
         if (affects) {
           const previous = phaseDurationMs(s.settings, s.phase);
           const cap = phaseDurationMs(settings, s.phase);
           if (s.status === "ready") remainingMs = cap;
           else {
             remainingMs = Math.min(cap, Math.max(0, remainingMs + (cap - previous)));
-            if (s.status === "running") endsAt = Date.now() + remainingMs;
+            if (s.status === "paused" && remainingMs <= 0) {
+              status = "ready";
+              remainingMs = cap;
+              endsAt = null;
+            } else if (s.status === "running") {
+              endsAt = Date.now() + remainingMs;
+            }
           }
         }
-        set({ settings, remainingMs, endsAt });
+        set({ settings, remainingMs, endsAt, status });
+        syncTicker();
       },
 
       addTask: (title) => {
