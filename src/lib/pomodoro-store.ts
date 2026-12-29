@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { playChime } from "@/lib/chime";
+import { playChime } from "./chime.ts";
 
 export type Phase = "focus" | "shortBreak" | "longBreak";
 export type RunStatus = "ready" | "running" | "paused";
@@ -266,7 +266,7 @@ export const usePomodoro = create<PomodoroState>()(
 
       finishEarly: () => {
         const s = get();
-        if (s.status === "ready") return;
+        if (s.status === "ready" && s.phase === "focus") return;
         if (s.status !== "running") {
           set({ status: "running", endsAt: Date.now() + Math.max(0, s.remainingMs) });
         }
@@ -288,15 +288,24 @@ export const usePomodoro = create<PomodoroState>()(
           (key === "focusMin" && s.phase === "focus") ||
           (key === "shortBreakMin" && s.phase === "shortBreak") ||
           (key === "longBreakMin" && s.phase === "longBreak");
+        let status = s.status;
         if (affects) {
+          const previous = phaseDurationMs(s.settings, s.phase);
           const cap = phaseDurationMs(settings, s.phase);
           if (s.status === "ready") remainingMs = cap;
-          else if (remainingMs > cap) {
-            remainingMs = cap;
-            if (s.status === "running") endsAt = Date.now() + cap;
+          else {
+            remainingMs = Math.min(cap, Math.max(0, remainingMs + (cap - previous)));
+            if (s.status === "paused" && remainingMs <= 0) {
+              status = "ready";
+              remainingMs = cap;
+              endsAt = null;
+            } else if (s.status === "running") {
+              endsAt = Date.now() + remainingMs;
+            }
           }
         }
-        set({ settings, remainingMs, endsAt });
+        set({ settings, remainingMs, endsAt, status });
+        syncTicker();
       },
 
       addTask: (title) => {
@@ -366,15 +375,23 @@ export const usePomodoro = create<PomodoroState>()(
         const remainingMs =
           status === "ready"
             ? phaseDurationMs(settings, phase)
-            : Math.max(0, s.remainingMs || 0);
+            : Math.max(0, Number.isFinite(s.remainingMs) ? s.remainingMs : 0);
+        const endsAt =
+          typeof s.endsAt === "number" && Number.isFinite(s.endsAt) ? s.endsAt : null;
         const day = todayKey();
         const sameDay = s.focusDay === day;
+        let nextStatus = status;
+        if (nextStatus === "running" && endsAt == null) {
+          nextStatus = remainingMs > 0 ? "paused" : "ready";
+        }
         usePomodoro.setState({
           settings,
           phase,
-          status,
+          status: nextStatus,
+          endsAt: nextStatus === "running" ? endsAt : null,
           tasks,
-          remainingMs,
+          remainingMs:
+            nextStatus === "ready" ? phaseDurationMs(settings, phase) : remainingMs,
           completedFocus: Math.max(0, Math.floor(s.completedFocus || 0)),
           focusDay: day,
           focusMsToday: sameDay ? Math.max(0, Math.floor(s.focusMsToday || 0)) : 0,
