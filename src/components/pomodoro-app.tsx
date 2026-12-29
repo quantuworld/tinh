@@ -24,23 +24,37 @@ function statusLabel(status: RunStatus, phase: Phase) {
   return "Sẵn sàng";
 }
 
+function useStoreHydrated() {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    const unsub = usePomodoro.persist.onFinishHydration(() => setHydrated(true));
+    void usePomodoro.persist.rehydrate().then(() => {
+      usePomodoro.getState().rollDay();
+      setHydrated(true);
+    });
+    return unsub;
+  }, []);
+  return hydrated;
+}
+
 function PomodoroEffects() {
   const status = usePomodoro((s) => s.status);
   const phase = usePomodoro((s) => s.phase);
   const remainingMs = usePomodoro((s) => s.remainingMs);
 
   useEffect(() => {
-    void usePomodoro.persist.rehydrate().then(() => {
-      usePomodoro.getState().rollDay();
-    });
-  }, []);
-
-  useEffect(() => {
+    const catchUp = () => usePomodoro.getState().tick(Date.now());
     const onVis = () => {
-      if (document.visibilityState === "visible") usePomodoro.getState().tick(Date.now());
+      if (document.visibilityState === "visible") catchUp();
     };
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    window.addEventListener("pageshow", catchUp);
+    window.addEventListener("focus", catchUp);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pageshow", catchUp);
+      window.removeEventListener("focus", catchUp);
+    };
   }, []);
 
   useEffect(() => {
@@ -50,6 +64,7 @@ function PomodoroEffects() {
       if (!(target instanceof HTMLElement)) return;
       if (target.closest("input, textarea, select, button, a, summary, [role='switch']")) return;
       event.preventDefault();
+      if (!usePomodoro.persist.hasHydrated()) return;
       const store = usePomodoro.getState();
       if (store.status === "running") store.pause();
       else {
@@ -103,7 +118,7 @@ function ModeSwitch() {
   const running = usePomodoro((s) => s.status === "running");
   const setPhase = usePomodoro((s) => s.setPhase);
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-full bg-wash p-1" role="group" aria-label="Chế độ">
+    <div className="grid min-w-0 grid-cols-3 gap-1 rounded-full bg-wash p-1" role="group" aria-label="Chế độ">
       {PHASES.map((item) => {
         const active = phase === item.id;
         return (
@@ -114,7 +129,7 @@ function ModeSwitch() {
             disabled={running && !active}
             onClick={() => setPhase(item.id)}
             className={cn(
-              "press h-11 rounded-full px-2 text-sm font-medium",
+              "press h-11 min-w-0 overflow-hidden rounded-full px-1 text-[12px] font-medium sm:px-2 sm:text-sm",
               active ? "bg-panel text-ink" : "text-mute hover:text-ink",
             )}
           >
@@ -243,7 +258,7 @@ function Controls() {
       <Button variant="ghost" onClick={reset}>
         Đặt lại
       </Button>
-      {status !== "ready" && (
+      {(status !== "ready" || phase !== "focus") && (
         <Button variant="ghost" className="col-span-3" onClick={finishEarly}>
           {phase === "focus" ? "Kết thúc sớm" : "Bỏ qua nghỉ"}
         </Button>
@@ -275,17 +290,21 @@ function PrefSwitch({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onCheckedChange(!checked)}
-        className={cn(
-          "relative h-7 w-12 shrink-0 rounded-full transition-colors",
-          checked ? "bg-accent" : "bg-line",
-        )}
+        className="grid h-11 w-12 shrink-0 place-items-center"
       >
         <span
           className={cn(
-            "absolute top-1 size-5 rounded-full bg-panel transition-transform duration-150",
-            checked ? "translate-x-6" : "translate-x-1",
+            "relative h-7 w-12 overflow-hidden rounded-full transition-colors",
+            checked ? "bg-accent" : "bg-line",
           )}
-        />
+        >
+          <span
+            className={cn(
+              "absolute top-1 size-5 rounded-full bg-panel transition-transform duration-150",
+              checked ? "translate-x-6" : "translate-x-1",
+            )}
+          />
+        </span>
       </button>
     </div>
   );
@@ -302,7 +321,7 @@ function Preferences() {
           <p className="text-sm font-medium text-ink">Chuông khi hết giờ</p>
           <button
             type="button"
-            className="mt-0.5 block text-sm text-mute underline-offset-2 hover:text-ink hover:underline"
+            className="mt-0.5 inline-flex min-h-11 items-center text-sm text-mute underline-offset-2 hover:text-ink hover:underline"
             onClick={() => {
               unlockAudio();
               playChime("focus");
@@ -317,17 +336,21 @@ function Preferences() {
           aria-checked={settings.sound}
           aria-label="Chuông khi hết giờ"
           onClick={() => update("sound", !settings.sound)}
-          className={cn(
-            "relative h-7 w-12 shrink-0 rounded-full transition-colors",
-            settings.sound ? "bg-accent" : "bg-line",
-          )}
+          className="grid h-11 w-12 shrink-0 place-items-center"
         >
           <span
             className={cn(
-              "absolute top-1 size-5 rounded-full bg-panel transition-transform duration-150",
-              settings.sound ? "translate-x-6" : "translate-x-1",
+              "relative h-7 w-12 overflow-hidden rounded-full transition-colors",
+              settings.sound ? "bg-accent" : "bg-line",
             )}
-          />
+          >
+            <span
+              className={cn(
+                "absolute top-1 size-5 rounded-full bg-panel transition-transform duration-150",
+                settings.sound ? "translate-x-6" : "translate-x-1",
+              )}
+            />
+          </span>
         </button>
       </div>
       <PrefSwitch
@@ -479,7 +502,7 @@ function TimerCard() {
   const notice = usePomodoro((s) => s.notice);
   return (
     <article
-      className="timer-card panel flex flex-col gap-5 p-4 sm:p-6"
+      className="timer-card panel flex min-w-0 w-full flex-col gap-5 p-4 sm:p-6"
       data-state={status}
       data-phase={phase === "focus" ? "focus" : "break"}
     >
@@ -513,7 +536,7 @@ function TaskCard() {
   const full = tasks.length >= 40;
 
   return (
-    <section className="panel flex flex-col gap-4 p-4 sm:p-6" aria-labelledby="tasks-heading">
+    <section className="panel flex min-w-0 w-full flex-col gap-4 p-4 sm:p-6" aria-labelledby="tasks-heading">
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 id="tasks-heading" className="font-display text-2xl leading-none tracking-tight text-ink">
@@ -542,7 +565,7 @@ function TaskCard() {
           disabled={full}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={full ? "Đã đủ 40 việc" : "Thêm một việc"}
-          className="h-12 min-w-0 flex-1 rounded-md border border-line bg-paper px-3 text-sm text-ink outline-none placeholder:text-faint focus-visible:border-accent"
+          className="h-12 min-w-0 flex-1 rounded-md border border-line bg-paper px-3 text-base text-ink outline-none placeholder:text-faint focus-visible:border-accent"
         />
         <Button type="submit" variant="secondary" disabled={!draft.trim() || full} className="px-5">
           Thêm
@@ -615,14 +638,26 @@ function TaskCard() {
 }
 
 export function PomodoroApp() {
+  const hydrated = useStoreHydrated();
   return (
-    <main className="shell rise mx-auto flex w-full max-w-5xl flex-col gap-6 px-4">
+    <main
+      className="shell rise mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4"
+      data-hydrated={hydrated ? "true" : "false"}
+    >
       <PomodoroEffects />
-      <Header />
-      <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
-        <TimerCard />
-        <TaskCard />
-      </div>
+      {hydrated ? (
+        <>
+          <Header />
+          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2 lg:gap-6">
+            <TimerCard />
+            <TaskCard />
+          </div>
+        </>
+      ) : (
+        <div className="panel px-4 py-10 text-center text-sm text-mute" aria-live="polite">
+          Đang tải phiên đã lưu…
+        </div>
+      )}
     </main>
   );
 }

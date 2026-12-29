@@ -30,11 +30,13 @@
     color-scheme: light;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
+    overflow-x: clip;
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -53,6 +55,7 @@
   [role="button"]:not(:disabled),
   summary {
     cursor: pointer;
+    touch-action: manipulation;
   }
 
   :focus-visible {
@@ -87,6 +90,7 @@
 
 .clock-ring {
   width: min(100%, 16.5rem);
+  max-width: 100%;
 }
 
 .clock {
